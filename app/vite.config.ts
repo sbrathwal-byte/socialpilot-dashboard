@@ -1,4 +1,5 @@
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { nitro } from "nitro/vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import {
@@ -24,7 +25,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     resolve: {
-      alias: [{ find: /^@higgsfield-ai\/icons(\/.*)?$/, replacement: QUANTA_ICONS_SHIM }],
+      alias: [{ find: /^@higgsfield-ai\\/icons(\\/.*)?$/, replacement: QUANTA_ICONS_SHIM }],
     },
     // The server bundle runs as a Cloudflare Worker — there is no node_modules
     // at runtime. Vite's default SSR build leaves npm deps as bare external
@@ -39,8 +40,8 @@ export default defineConfig(({ mode }) => {
       external: ["cloudflare:workers"],
     },
     build: {
-      // Keep `cloudflare:*` external in the SSR rollup pass too — `noExternal`
-      // above would otherwise try to resolve+bundle it and fail.
+      // Keep `cloudflare:*` external in the SSR rollup pass too —
+      // `noExternal` above would otherwise try to resolve+bundle it and fail.
       rollupOptions: { external: [/^cloudflare:/] },
     },
     plugins: [
@@ -74,6 +75,8 @@ export default defineConfig(({ mode }) => {
       tanstackStart({
         server: { entry: "server" },
       }),
+      // Nitro adapts the TanStack Start server build to the Vercel runtime.
+      nitro(),
       higgsfieldDesignInspectorVitePlugin(designInspectorEnabled),
       react({
         babel: {
