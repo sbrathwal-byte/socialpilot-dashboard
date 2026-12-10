@@ -260,3 +260,74 @@ export const deleteWorkspacePost = createServerFn({ method: "POST" })
     await db`DELETE FROM sp_posts WHERE id = ${data.id} AND user_id = ${user.id}`;
     return { ok: true };
   });
+
+
+const contentRequest = z.object({
+  topic: z.string().trim().min(3).max(800),
+  platform: z.enum(["Instagram", "YouTube"]),
+  tone: z.string().trim().max(80).default("friendly and useful"),
+});
+
+const generatedContent = z.object({
+  caption: z.string().min(1).max(3000),
+  seoKeywords: z.array(z.string().min(1).max(60)).max(12),
+  hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]+$/u)).max(15),
+  ctaIdeas: z.array(z.string().min(1).max(200)).max(5),
+});
+
+export const generateCreatorContent = createServerFn({ method: "POST" })
+  .validator(contentRequest)
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    await requireUser(db);
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey) {
+      throw new Error("Free AI writing is not connected yet. Add GROQ_API_KEY in Vercel to enable it.");
+    }
+
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: \`Bearer \${apiKey}\`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-20b",
+        temperature: 0.7,
+        max_completion_tokens: 900,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: "Write concise, accurate social copy. Return JSON with exactly these fields: caption (string), seoKeywords (array of 5-8 strings), hashtags (array of 5-12 strings, each begins with #), ctaIdeas (array of 3 strings). Do not invent claims, statistics, or events. Make hashtags platform appropriate. Do not include hashtags inside caption.",
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              topic: data.topic,
+              platform: data.platform,
+              tone: data.tone,
+            }),
+          },
+        ],
+      }),
+    });
+
+    if (!response.ok) {
+      if (response.status === 429) throw new Error("The free AI rate limit was reached. Please try again later.");
+      throw new Error("The free AI provider could not generate content. Please try again.");
+    }
+
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) throw new Error("The AI provider returned an empty response.");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      throw new Error("The AI provider returned an unreadable response. Please try again.");
+    }
+    return generatedContent.parse(parsed);
+  });
