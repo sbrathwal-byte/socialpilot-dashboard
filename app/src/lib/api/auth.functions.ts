@@ -349,7 +349,7 @@ export const generateCreatorContent = createServerFn({ method: "POST" })
 const videoAnalysisInput = z.object({
   topic: z.string().trim().max(800).default(""),
   platform: z.enum(["Instagram", "YouTube"]),
-  frames: z.array(z.string().regex(/^data:image\\/(jpeg|webp|png);base64,/)).min(1).max(6),
+  frames: z.array(z.string().regex(/^data:image\/(jpeg|webp|png);base64,/)).min(1).max(6),
 });
 export const analyzeCreatorVideo = createServerFn({ method: "POST" })
   .validator(videoAnalysisInput)
@@ -393,7 +393,7 @@ export const analyzeCreatorVideo = createServerFn({ method: "POST" })
       visualSummary: z.string().min(1).max(1500),
       caption: z.string().min(1).max(3000),
       seoKeywords: z.array(z.string().min(1).max(60)).max(12),
-      hashtags: z.array(z.string().regex(/^#[\\p{L}\\p{N}_]+$/u)).max(30),
+      hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]+$/u)).max(30),
       ctaIdeas: z.array(z.string().min(1).max(200)).max(5),
     }).parse(parsed);
     return { ...validated, hashtags: validated.hashtags.slice(0, data.platform === "Instagram" ? 5 : 15) };
@@ -404,7 +404,7 @@ const youtubeUploadRequest = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().max(5000).default(""),
   tags: z.array(z.string().trim().min(1).max(100)).max(15).default([]),
-  mimeType: z.string().regex(/^video\\/(mp4|quicktime|webm|x-msvideo)$/),
+  mimeType: z.string().regex(/^video\/(mp4|quicktime|webm|x-msvideo)$/),
   fileSize: z.number().int().positive().max(500 * 1024 * 1024),
 });
 export const beginYoutubeUpload = createServerFn({ method: "POST" })
