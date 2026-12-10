@@ -478,7 +478,7 @@ export const createInstagramContainer = createServerFn({ method: "POST" })
     return { containerId: payload.id };
   });
 export const getInstagramContainerStatus = createServerFn({ method: "POST" })
-  .validator(z.object({ containerId: z.string().regex(/^\\d+$/) }))
+  .validator(z.object({ containerId: z.string().regex(/^\d+$/) }))
   .handler(async ({ data }) => {
     const db = await ensureSchema();
     const user = await requireUser(db);
@@ -491,7 +491,7 @@ export const getInstagramContainerStatus = createServerFn({ method: "POST" })
     return { status: payload.status_code || "UNKNOWN", message: payload.status || "" };
   });
 export const publishInstagramContainer = createServerFn({ method: "POST" })
-  .validator(z.object({ containerId: z.string().regex(/^\\d+$/), videoUrl: z.string().url() }))
+  .validator(z.object({ containerId: z.string().regex(/^\d+$/), videoUrl: z.string().url() }))
   .handler(async ({ data }) => {
     const db = await ensureSchema();
     const user = await requireUser(db);
