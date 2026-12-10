@@ -46,9 +46,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       // TanStack Start and Nitro establish the full-stack build before other Vite plugins.
-      tanstackStart({
-        server: { entry: "server" },
-      }),
+      tanstackStart(),
       nitro(),
       // Material Symbols SVGs (the app icon set) import as React components via
       // `?react`. `icon: true` sizes them 1em; fill is forced to currentColor so
