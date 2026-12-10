@@ -78,6 +78,18 @@ function ensureSchema() {
       )`;
       await db`CREATE INDEX IF NOT EXISTS sp_sessions_user_id_idx ON sp_sessions(user_id)`;
       await db`CREATE INDEX IF NOT EXISTS sp_sessions_expires_at_idx ON sp_sessions(expires_at)`;
+      await db`CREATE TABLE IF NOT EXISTS sp_posts (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES sp_users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('Instagram', 'YouTube')),
+        format TEXT NOT NULL,
+        scheduled_for TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('Draft', 'Planned')),
+        caption TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL
+      )`;
+      await db`CREATE INDEX IF NOT EXISTS sp_posts_user_created_idx ON sp_posts(user_id, created_at DESC)`;
       await db`CREATE TABLE IF NOT EXISTS sp_owner_guard (
         id SMALLINT PRIMARY KEY CHECK (id = 1)
       )`;
@@ -194,3 +206,57 @@ export const signOut = createServerFn({ method: "POST" }).handler(async () => {
   });
   return { ok: true };
 });
+
+const postInput = z.object({
+  title: z.string().trim().min(1).max(200),
+  platform: z.enum(["Instagram", "YouTube"]),
+  format: z.string().trim().min(1).max(80),
+  when: z.string().trim().min(1).max(120),
+  status: z.enum(["Draft", "Planned"]),
+  caption: z.string().max(5000),
+});
+
+async function requireUser(db: Awaited<ReturnType<typeof ensureSchema>>) {
+  const token = getCookie(COOKIE);
+  if (!token) throw new Error("Please sign in to access your workspace.");
+  const [user] = await db`SELECT u.id, u.email, u.name
+    FROM sp_sessions s JOIN sp_users u ON u.id = s.user_id
+    WHERE s.token_hash = ${await digest(token)}
+      AND s.expires_at > ${Math.floor(Date.now() / 1000)}
+    LIMIT 1`;
+  if (!user) throw new Error("Your session has expired. Please sign in again.");
+  return user;
+}
+
+export const getWorkspacePosts = createServerFn({ method: "GET" }).handler(async () => {
+  const db = await ensureSchema();
+  const user = await requireUser(db);
+  const rows = await db`SELECT id, title, platform, format, scheduled_for AS "when",
+      status, caption
+    FROM sp_posts WHERE user_id = ${user.id}
+    ORDER BY created_at DESC`;
+  return rows;
+});
+
+export const saveWorkspacePost = createServerFn({ method: "POST" })
+  .validator(postInput)
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    const user = await requireUser(db);
+    const id = crypto.randomUUID();
+    const [row] = await db`INSERT INTO sp_posts
+      (id, user_id, title, platform, format, scheduled_for, status, caption, created_at)
+      VALUES (${id}, ${user.id}, ${data.title}, ${data.platform}, ${data.format},
+        ${data.when}, ${data.status}, ${data.caption}, ${Math.floor(Date.now() / 1000)})
+      RETURNING id, title, platform, format, scheduled_for AS "when", status, caption`;
+    return row;
+  });
+
+export const deleteWorkspacePost = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    const user = await requireUser(db);
+    await db`DELETE FROM sp_posts WHERE id = ${data.id} AND user_id = ${user.id}`;
+    return { ok: true };
+  });
