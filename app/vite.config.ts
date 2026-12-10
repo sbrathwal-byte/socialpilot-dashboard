@@ -45,6 +45,11 @@ export default defineConfig(({ mode }) => {
       rollupOptions: { external: [/^cloudflare:/] },
     },
     plugins: [
+      // TanStack Start and Nitro establish the full-stack build before other Vite plugins.
+      tanstackStart({
+        server: { entry: "server" },
+      }),
+      nitro(),
       // Material Symbols SVGs (the app icon set) import as React components via
       // `?react`. `icon: true` sizes them 1em; fill is forced to currentColor so
       // they color like text (the raw SVGs have no fill attribute). Keep the
@@ -60,23 +65,6 @@ export default defineConfig(({ mode }) => {
           },
         },
       }),
-      // TanStack Start plugin must run before React's plugin.
-      //
-      // SSR build: `vite build` emits a Workers-shaped server bundle
-      // (dist/server/server.js — `export default { fetch }`) plus dist/client
-      // (hashed static assets). The platform publishes that as a per-tenant
-      // Worker on Workers for Platforms, served at <sub>.higgsfield.app/ (host
-      // root, so Vite's default base "/" — no base-path juggling).
-      //
-      // Rendering happens on the server per request, so site code must be
-      // SSR-safe: never touch browser-only globals (window, document,
-      // localStorage, navigator) during render or at module top level — only
-      // inside effects/handlers, or guarded with `typeof window !== "undefined"`.
-      tanstackStart({
-        server: { entry: "server" },
-      }),
-      // Nitro adapts the TanStack Start server build to the Vercel runtime.
-      nitro(),
       higgsfieldDesignInspectorVitePlugin(designInspectorEnabled),
       react({
         babel: {
