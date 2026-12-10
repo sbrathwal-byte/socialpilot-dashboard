@@ -86,10 +86,12 @@ function ensureSchema() {
         platform TEXT NOT NULL CHECK (platform IN ('Instagram', 'YouTube')),
         format TEXT NOT NULL,
         scheduled_for TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('Draft', 'Planned')),
+        status TEXT NOT NULL CHECK (status IN ('Draft', 'Planned', 'Published')),
         caption TEXT NOT NULL DEFAULT '',
         created_at BIGINT NOT NULL
       )`;
+      await db`ALTER TABLE sp_posts DROP CONSTRAINT IF EXISTS sp_posts_status_check`;
+      await db`ALTER TABLE sp_posts ADD CONSTRAINT sp_posts_status_check CHECK (status IN ('Draft', 'Planned', 'Published'))`;
       await db`CREATE INDEX IF NOT EXISTS sp_posts_user_created_idx ON sp_posts(user_id, created_at DESC)`;
       await db`CREATE TABLE IF NOT EXISTS sp_ai_usage (user_id TEXT NOT NULL REFERENCES sp_users(id) ON DELETE CASCADE, usage_date TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, usage_date))`;
 
@@ -208,7 +210,7 @@ const postInput = z.object({
   platform: z.enum(["Instagram", "YouTube"]),
   format: z.string().trim().min(1).max(80),
   when: z.string().trim().min(1).max(120),
-  status: z.enum(["Draft", "Planned"]),
+  status: z.enum(["Draft", "Planned", "Published"]),
   caption: z.string().max(5000),
 });
 
