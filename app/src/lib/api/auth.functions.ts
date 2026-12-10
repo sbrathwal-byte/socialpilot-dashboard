@@ -466,7 +466,7 @@ async function getInstagramAccess(db: Awaited<ReturnType<typeof ensureSchema>>, 
 export const createInstagramContainer = createServerFn({ method: "POST" })
   .validator(instagramContainerInput)
   .handler(async ({ data }) => {
-    const hashtagCount = data.caption.match(/#[\\p{L}\\p{N}_]+/gu)?.length || 0;
+    const hashtagCount = data.caption.match(/#[\p{L}\p{N}_]+/gu)?.length || 0;
     if (hashtagCount > 5) throw new Error("Instagram captions can include at most 5 hashtags.");
     const db = await ensureSchema();
     const user = await requireUser(db);
