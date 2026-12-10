@@ -341,7 +341,8 @@ export const generateCreatorContent = createServerFn({ method: "POST" })
     } catch {
       throw new Error("The AI provider returned an unreadable response. Please try again.");
     }
-    const result = generatedContent.parse(parsed);\n    return { ...result, hashtags: result.hashtags.slice(0, data.platform === "Instagram" ? 5 : 15) };
+    const result = generatedContent.parse(parsed);
+    return { ...result, hashtags: result.hashtags.slice(0, data.platform === "Instagram" ? 5 : 15) };
   });
 
 
