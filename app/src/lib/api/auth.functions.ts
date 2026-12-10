@@ -90,6 +90,8 @@ function ensureSchema() {
         created_at BIGINT NOT NULL
       )`;
       await db`CREATE INDEX IF NOT EXISTS sp_posts_user_created_idx ON sp_posts(user_id, created_at DESC)`;
+      await db`CREATE TABLE IF NOT EXISTS sp_ai_usage (user_id TEXT NOT NULL REFERENCES sp_users(id) ON DELETE CASCADE, usage_date TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, usage_date))`;
+
       await db`CREATE TABLE IF NOT EXISTS sp_owner_guard (
         id SMALLINT PRIMARY KEY CHECK (id = 1)
       )`;
@@ -279,7 +281,15 @@ export const generateCreatorContent = createServerFn({ method: "POST" })
   .validator(contentRequest)
   .handler(async ({ data }) => {
     const db = await ensureSchema();
-    await requireUser(db);
+    const user = await requireUser(db);
+    const day = new Date().toISOString().slice(0, 10);
+    const [usage] = await db`INSERT INTO sp_ai_usage (user_id, usage_date, requests)
+      VALUES (${user.id}, ${day}, 1)
+      ON CONFLICT (user_id, usage_date) DO UPDATE
+      SET requests = sp_ai_usage.requests + 1
+      WHERE sp_ai_usage.requests < 30
+      RETURNING requests`;
+    if (!usage) throw new Error("Daily free AI limit reached (30 requests). Try again tomorrow.");
     const apiKey = process.env.GROQ_API_KEY;
     if (!apiKey) {
       throw new Error("Free AI writing is not connected yet. Add GROQ_API_KEY in Vercel to enable it.");
