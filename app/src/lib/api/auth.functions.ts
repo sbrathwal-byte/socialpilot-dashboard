@@ -25,7 +25,7 @@ export const getCurrentUser = createServerFn({ method: "GET" }).handler(async ()
   const row = await database().prepare("SELECT u.id, u.email, u.name FROM sp_sessions s JOIN sp_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? LIMIT 1").bind(await digest(token), Math.floor(Date.now()/1000)).first<{id:string;email:string;name:string}>();
   return row ? { id: row.id, email: row.email, name: row.name } : null;
 });
-export const createOwnerAccount = createServerFn({ method: "POST" }).inputValidator(credentials).handler(async ({data}) => {
+export const createOwnerAccount = createServerFn({ method: "POST" }).validator(credentials).handler(async ({data}) => {
   const DB = database(); const count = await DB.prepare("SELECT COUNT(*) AS n FROM sp_users").first<{n:number}>();
   if ((count?.n ?? 0) > 0) throw new Error("An owner account already exists. Please sign in.");
   if (!data.name) throw new Error("Please enter your name.");
@@ -34,7 +34,7 @@ export const createOwnerAccount = createServerFn({ method: "POST" }).inputValida
   await DB.prepare("INSERT INTO sp_users (id,email,name,password_hash,password_salt,created_at) VALUES (?,?,?,?,?,?)").bind(id,email,data.name,hash,salt,Math.floor(Date.now()/1000)).run();
   await issueSession(id); return {id,email,name:data.name};
 });
-export const signIn = createServerFn({ method: "POST" }).inputValidator(z.object({email:z.string().trim().email().max(254),password:z.string().min(1).max(128)})).handler(async ({data}) => {
+export const signIn = createServerFn({ method: "POST" }).validator(z.object({email:z.string().trim().email().max(254),password:z.string().min(1).max(128)})).handler(async ({data}) => {
   const row=await database().prepare("SELECT id,email,name,password_hash,password_salt FROM sp_users WHERE email=? LIMIT 1").bind(data.email.toLowerCase()).first<{id:string;email:string;name:string;password_hash:string;password_salt:string}>();
   if(!row || await passwordHash(data.password,row.password_salt)!==row.password_hash) throw new Error("Email or password is incorrect.");
   await issueSession(row.id); return {id:row.id,email:row.email,name:row.name};
