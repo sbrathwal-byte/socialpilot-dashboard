@@ -24,6 +24,7 @@
     "@higgsfield/quanta": "workspace:*",
     "@hookform/resolvers": "^5.2.2",
     "@material-symbols/svg-400": "^0.45.5",
+    "@neondatabase/serverless": "^1.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.8",
