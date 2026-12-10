@@ -503,6 +503,7 @@ export const publishInstagramContainer = createServerFn({ method: "POST" })
     const payload = await response.json() as { id?: string; error?: { message?: string } };
     if (!response.ok || !payload.id) throw new Error(payload.error?.message || "Instagram could not publish this Reel.");
     const url = new URL(data.videoUrl);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".blob.vercel-storage.com") || !url.pathname.startsWith("/socialpilot/" + user.id + "/")) throw new Error("You can only clean up your own temporary upload.");
     if (url.protocol === "https:" && url.hostname.endsWith(".blob.vercel-storage.com")) {
       try { await del(data.videoUrl); } catch { /* Meta has already published; an expired temporary blob can be cleaned up later. */ }
     }
