@@ -13,7 +13,9 @@ export const Route = createFileRoute("/api/blob/upload")({
             request,
             onBeforeGenerateToken: async (_pathname, _clientPayload, _multipart) => {
               const userId = await sessionUser(request);
-              if (!userId) throw new Error("Sign in before uploading.");\n              if (!_pathname.startsWith("socialpilot/" + userId + "/")) throw new Error("Uploads must belong to your workspace.");\n              return {
+              if (!userId) throw new Error("Sign in before uploading.");
+              if (!_pathname.startsWith("socialpilot/" + userId + "/")) throw new Error("Uploads must belong to your workspace.");
+              return {
                 allowedContentTypes: ["video/mp4", "video/quicktime", "video/webm"],
                 maximumSizeInBytes: 500 * 1024 * 1024,
                 addRandomSuffix: true,
