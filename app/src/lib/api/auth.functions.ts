@@ -3,6 +3,7 @@ import { getCookie, setCookie, deleteCookie } from "@tanstack/react-start/server
 import { neon } from "@neondatabase/serverless";
 import process from "node:process";
 import { z } from "zod";
+import { del } from "@vercel/blob";
 
 const COOKIE = "__Host-socialpilot-session";
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
@@ -446,4 +447,64 @@ export const beginYoutubeUpload = createServerFn({ method: "POST" })
     const uploadUrl = init.headers.get("Location");
     if (!uploadUrl) throw new Error("YouTube did not return an upload URL.");
     return { uploadUrl };
+  });
+
+
+const instagramContainerInput = z.object({ videoUrl: z.string().url(), caption: z.string().max(2200) });
+async function getInstagramAccess(db: Awaited<ReturnType<typeof ensureSchema>>, userId: string) {
+  const [connection] = await db`SELECT account_id, access_token, expires_at FROM sp_social_connections
+    WHERE user_id=${userId} AND provider='instagram' LIMIT 1`;
+  if (!connection) throw new Error("Connect a professional Instagram account before publishing.");
+  if (Number(connection.expires_at || 0) < Math.floor(Date.now() / 1000) + 60) throw new Error("Instagram authorization expired. Reconnect the account.");
+  const encoded = process.env.SOCIAL_TOKEN_ENCRYPTION_KEY;
+  if (!encoded) throw new Error("Social account encryption is not configured.");
+  const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+  const [iv, payload] = String(connection.access_token).split(".");
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(atob(iv), ch => ch.charCodeAt(0)) }, key, Uint8Array.from(atob(payload), ch => ch.charCodeAt(0)));
+  return { accountId: String(connection.account_id), token: new TextDecoder().decode(plain) };
+}
+export const createInstagramContainer = createServerFn({ method: "POST" })
+  .validator(instagramContainerInput)
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    const user = await requireUser(db);
+    const mediaUrl = new URL(data.videoUrl);
+    if (mediaUrl.protocol !== "https:" || !mediaUrl.hostname.endsWith(".blob.vercel-storage.com")) throw new Error("Instagram uploads must use the app’s temporary Blob URL.");
+    const { accountId, token } = await getInstagramAccess(db, user.id);
+    const form = new URLSearchParams({ media_type: "REELS", video_url: data.videoUrl, caption: data.caption, share_to_feed: "true", access_token: token });
+    const response = await fetch("https://graph.facebook.com/v27.0/" + encodeURIComponent(accountId) + "/media", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form });
+    const payload = await response.json() as { id?: string; error?: { message?: string } };
+    if (!response.ok || !payload.id) throw new Error(payload.error?.message || "Instagram could not create a Reel.");
+    return { containerId: payload.id };
+  });
+export const getInstagramContainerStatus = createServerFn({ method: "POST" })
+  .validator(z.object({ containerId: z.string().regex(/^\\d+$/) }))
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    const user = await requireUser(db);
+    const { token } = await getInstagramAccess(db, user.id);
+    const url = new URL("https://graph.facebook.com/v27.0/" + data.containerId);
+    url.search = new URLSearchParams({ fields: "status_code,status", access_token: token }).toString();
+    const response = await fetch(url);
+    const payload = await response.json() as { status_code?: string; status?: string; error?: { message?: string } };
+    if (!response.ok) throw new Error(payload.error?.message || "Could not check Instagram upload status.");
+    return { status: payload.status_code || "UNKNOWN", message: payload.status || "" };
+  });
+export const publishInstagramContainer = createServerFn({ method: "POST" })
+  .validator(z.object({ containerId: z.string().regex(/^\\d+$/), videoUrl: z.string().url() }))
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    const user = await requireUser(db);
+    const { accountId, token } = await getInstagramAccess(db, user.id);
+    const response = await fetch("https://graph.facebook.com/v27.0/" + encodeURIComponent(accountId) + "/media_publish", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ creation_id: data.containerId, access_token: token }),
+    });
+    const payload = await response.json() as { id?: string; error?: { message?: string } };
+    if (!response.ok || !payload.id) throw new Error(payload.error?.message || "Instagram could not publish this Reel.");
+    const url = new URL(data.videoUrl);
+    if (url.protocol === "https:" && url.hostname.endsWith(".blob.vercel-storage.com")) {
+      try { await del(data.videoUrl); } catch { /* Meta has already published; an expired temporary blob can be cleaned up later. */ }
+    }
+    return { mediaId: payload.id };
   });
