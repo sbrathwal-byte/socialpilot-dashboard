@@ -395,3 +395,52 @@ export const analyzeCreatorVideo = createServerFn({ method: "POST" })
     }).parse(parsed);
     return { ...validated, hashtags: validated.hashtags.slice(0, data.platform === "Instagram" ? 5 : 15) };
   });
+
+
+const youtubeUploadRequest = z.object({
+  title: z.string().trim().min(1).max(100),
+  description: z.string().max(5000).default(""),
+  tags: z.array(z.string().trim().min(1).max(100)).max(15).default([]),
+  mimeType: z.string().regex(/^video\\/(mp4|quicktime|webm|x-msvideo)$/),
+  fileSize: z.number().int().positive().max(500 * 1024 * 1024),
+});
+export const beginYoutubeUpload = createServerFn({ method: "POST" })
+  .validator(youtubeUploadRequest)
+  .handler(async ({ data }) => {
+    const db = await ensureSchema();
+    const user = await requireUser(db);
+    const [connection] = await db`SELECT access_token, refresh_token, expires_at FROM sp_social_connections
+      WHERE user_id=${user.id} AND provider='youtube' LIMIT 1`;
+    if (!connection) throw new Error("Connect a YouTube channel before publishing.");
+    async function decrypt(value: string) {
+      const encoded = process.env.SOCIAL_TOKEN_ENCRYPTION_KEY;
+      if (!encoded) throw new Error("Social account encryption is not configured.");
+      const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+      const [iv, payload] = value.split(".");
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(atob(iv), ch => ch.charCodeAt(0)) }, key, Uint8Array.from(atob(payload), ch => ch.charCodeAt(0)));
+      return new TextDecoder().decode(plain);
+    }
+    let token = await decrypt(connection.access_token);
+    if (Number(connection.expires_at || 0) < Math.floor(Date.now() / 1000) + 60) {
+      if (!connection.refresh_token || !process.env.YOUTUBE_CLIENT_ID || !process.env.YOUTUBE_CLIENT_SECRET) throw new Error("YouTube authorization expired. Reconnect your channel.");
+      const refreshed = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: process.env.YOUTUBE_CLIENT_ID, client_secret: process.env.YOUTUBE_CLIENT_SECRET, refresh_token: await decrypt(connection.refresh_token), grant_type: "refresh_token" }) });
+      if (!refreshed.ok) throw new Error("YouTube authorization expired. Reconnect your channel.");
+      const result = await refreshed.json() as { access_token: string; expires_in: number };
+      token = result.access_token;
+      const secret = process.env.SOCIAL_TOKEN_ENCRYPTION_KEY!;
+      const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(secret), ch => ch.charCodeAt(0)), "AES-GCM", false, ["encrypt"]);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(token));
+      const encoded = btoa(String.fromCharCode(...iv)) + "." + btoa(String.fromCharCode(...new Uint8Array(encrypted)));
+      await db`UPDATE sp_social_connections SET access_token=${encoded}, expires_at=${Math.floor(Date.now()/1000)+result.expires_in}, updated_at=${Math.floor(Date.now()/1000)} WHERE user_id=${user.id} AND provider='youtube'`;
+    }
+    const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": data.mimeType, "X-Upload-Content-Length": String(data.fileSize) },
+      body: JSON.stringify({ snippet: { title: data.title, description: data.description, tags: data.tags }, status: { privacyStatus: "public", selfDeclaredMadeForKids: false } }),
+    });
+    if (!init.ok) throw new Error("YouTube could not start the upload. Check channel authorization and try again.");
+    const uploadUrl = init.headers.get("Location");
+    if (!uploadUrl) throw new Error("YouTube did not return an upload URL.");
+    return { uploadUrl };
+  });
