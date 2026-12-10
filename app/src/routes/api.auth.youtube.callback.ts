@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import process from "node:process";
 import { neon } from "@neondatabase/serverless";
-import { clearState, cookie, encryptToken, redirect, sessionUser } from "../../../../lib/api/social-oauth";
+import { clearState, cookie, encryptToken, redirect, sessionUser } from "../lib/api/social-oauth";
 export const Route = createFileRoute("/api/auth/youtube/callback")({ server: { handlers: { GET: async ({ request }) => {
   const url = new URL(request.url), origin = url.origin;
   const userId = await sessionUser(request);
