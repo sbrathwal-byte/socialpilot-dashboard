@@ -78,6 +78,7 @@ function ensureSchema() {
       )`;
       await db`CREATE INDEX IF NOT EXISTS sp_sessions_user_id_idx ON sp_sessions(user_id)`;
       await db`CREATE INDEX IF NOT EXISTS sp_sessions_expires_at_idx ON sp_sessions(expires_at)`;
+      await db`CREATE TABLE IF NOT EXISTS sp_social_connections (user_id TEXT NOT NULL REFERENCES sp_users(id) ON DELETE CASCADE, provider TEXT NOT NULL, account_id TEXT NOT NULL, account_name TEXT NOT NULL, access_token TEXT NOT NULL, refresh_token TEXT, expires_at BIGINT, scopes TEXT NOT NULL DEFAULT '', updated_at BIGINT NOT NULL, PRIMARY KEY(user_id, provider))`;
       await db`CREATE TABLE IF NOT EXISTS sp_posts (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES sp_users(id) ON DELETE CASCADE,
@@ -238,6 +239,12 @@ export const getWorkspacePosts = createServerFn({ method: "GET" }).handler(async
     FROM sp_posts WHERE user_id = ${user.id}
     ORDER BY created_at DESC`;
   return rows;
+});
+
+export const getSocialConnections = createServerFn({ method: "GET" }).handler(async () => {
+  const db = await ensureSchema();
+  const user = await requireUser(db);
+  return db`SELECT provider, account_name AS "accountName", updated_at AS "updatedAt" FROM sp_social_connections WHERE user_id = ${user.id} ORDER BY provider`;
 });
 
 export const saveWorkspacePost = createServerFn({ method: "POST" })
